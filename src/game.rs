@@ -58,6 +58,23 @@ impl Direction {
             Direction::DownRight => Direction::UpLeft,
         }
     }
+
+    fn is_cardinal(self) -> bool {
+        matches!(self, Direction::Up | Direction::Down | Direction::Left | Direction::Right)
+    }
+
+    fn combine(a: Self, b: Self) -> Option<Self> {
+        if !a.is_cardinal() || !b.is_cardinal() || a == b || a == b.opposite() {
+            return None;
+        }
+        match (a, b) {
+            (Direction::Up, Direction::Left) | (Direction::Left, Direction::Up) => Some(Direction::UpLeft),
+            (Direction::Up, Direction::Right) | (Direction::Right, Direction::Up) => Some(Direction::UpRight),
+            (Direction::Down, Direction::Left) | (Direction::Left, Direction::Down) => Some(Direction::DownLeft),
+            (Direction::Down, Direction::Right) | (Direction::Right, Direction::Down) => Some(Direction::DownRight),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,6 +134,7 @@ pub struct Game {
     score: u32,
     status: Status,
     rng: SimpleRng,
+    last_cardinal: Option<Direction>,
 }
 
 impl Game {
@@ -146,6 +164,7 @@ impl Game {
             score: 0,
             status: Status::Running,
             rng,
+            last_cardinal: None,
         };
         game.spawn_food();
         game
@@ -187,12 +206,38 @@ impl Game {
     /// are ignored, judged against the last queued turn so that
     /// fast double-turns still work.
     pub fn queue_direction(&mut self, dir: Direction) {
-        let reference = self.pending.back().copied().unwrap_or(self.direction);
-        if dir == reference || dir == reference.opposite() {
-            return;
-        }
-        if self.pending.len() < 3 {
-            self.pending.push_back(dir);
+        if dir.is_cardinal() {
+            if let Some(prev) = self.last_cardinal {
+                if let Some(combined) = Direction::combine(prev, dir) {
+                    self.last_cardinal = None;
+                    if let Some(back) = self.pending.back_mut() {
+                        if *back == prev {
+                            *back = combined;
+                            return;
+                        }
+                    }
+                    self.queue_direction(combined);
+                    return;
+                }
+            }
+            self.last_cardinal = Some(dir);
+
+            let reference = self.pending.back().copied().unwrap_or(self.direction);
+            if dir == reference || dir == reference.opposite() {
+                return;
+            }
+            if self.pending.len() < 3 {
+                self.pending.push_back(dir);
+            }
+        } else {
+            self.last_cardinal = None;
+            let reference = self.pending.back().copied().unwrap_or(self.direction);
+            if dir == reference || dir == reference.opposite() {
+                return;
+            }
+            if self.pending.len() < 3 {
+                self.pending.push_back(dir);
+            }
         }
     }
 
@@ -209,6 +254,7 @@ impl Game {
         if self.status != Status::Running {
             return;
         }
+        self.last_cardinal = None;
         if let Some(dir) = self.pending.pop_front() {
             self.direction = dir;
         }
@@ -303,14 +349,14 @@ mod tests {
     fn quick_double_turn_is_buffered() {
         let mut game = Game::with_seed(20, 15, 42);
         let before = head(&game);
-        // Right -> Up -> Left within one tick: both turns should apply,
-        // one per tick, instead of Left being rejected as a reversal.
+        // Queue DownRight (diagonal) then Up within one tick:
+        // both turns should buffer and apply sequentially across ticks.
+        game.queue_direction(Direction::DownRight);
         game.queue_direction(Direction::Up);
-        game.queue_direction(Direction::Left);
         game.tick();
-        assert_eq!(head(&game), Point::new(before.x, before.y - 1));
+        assert_eq!(head(&game), Point::new(before.x + 1, before.y + 1));
         game.tick();
-        assert_eq!(head(&game), Point::new(before.x - 1, before.y - 1));
+        assert_eq!(head(&game), Point::new(before.x + 1, before.y));
         assert_eq!(game.status(), Status::Running);
     }
 
@@ -432,5 +478,55 @@ mod tests {
         assert_eq!(game.snake().len(), 4);
         assert_eq!(game.score(), 10);
         assert_eq!(head(&game), Point::new(h.x + 1, h.y + 1));
+    }
+
+    #[test]
+    fn combination_order_both_ways() {
+        let mut game1 = Game::with_seed(20, 15, 42);
+        let before = head(&game1);
+        game1.queue_direction(Direction::Up);
+        game1.queue_direction(Direction::Left);
+        game1.tick();
+        assert_eq!(head(&game1), Point::new(before.x - 1, before.y - 1));
+
+        let mut game2 = Game::with_seed(20, 15, 42);
+        let before2 = head(&game2);
+        game2.queue_direction(Direction::Left);
+        game2.queue_direction(Direction::Up);
+        game2.tick();
+        assert_eq!(head(&game2), Point::new(before2.x - 1, before2.y - 1));
+    }
+
+    #[test]
+    fn combination_still_works_when_first_key_is_reversal() {
+        let mut game = Game::with_seed(20, 15, 42);
+        let before = head(&game);
+        game.direction = Direction::Right;
+        game.queue_direction(Direction::Left); // normally rejected as reversal
+        game.queue_direction(Direction::Up);   // combines with Left to make UpLeft
+        game.tick();
+        assert_eq!(head(&game), Point::new(before.x - 1, before.y - 1));
+    }
+
+    #[test]
+    fn tick_separates_keys_no_combination() {
+        let mut game = Game::with_seed(20, 15, 42);
+        let before = head(&game);
+        game.queue_direction(Direction::Up);
+        game.tick(); // moves Up
+        assert_eq!(head(&game), Point::new(before.x, before.y - 1));
+        game.queue_direction(Direction::Left);
+        game.tick(); // moves Left
+        assert_eq!(head(&game), Point::new(before.x - 1, before.y - 1));
+    }
+
+    #[test]
+    fn opposite_keys_do_not_combine() {
+        let mut game = Game::with_seed(20, 15, 42);
+        let before = head(&game);
+        game.queue_direction(Direction::Up);
+        game.queue_direction(Direction::Down); // opposite, should not combine into diagonal
+        game.tick();
+        assert_eq!(head(&game), Point::new(before.x, before.y - 1)); // only Up took effect
     }
 }
