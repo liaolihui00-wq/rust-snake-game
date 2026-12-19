@@ -26,6 +26,10 @@ pub enum Direction {
     Down,
     Left,
     Right,
+    UpLeft,
+    UpRight,
+    DownLeft,
+    DownRight,
 }
 
 impl Direction {
@@ -35,6 +39,10 @@ impl Direction {
             Direction::Down => (0, 1),
             Direction::Left => (-1, 0),
             Direction::Right => (1, 0),
+            Direction::UpLeft => (-1, -1),
+            Direction::UpRight => (1, -1),
+            Direction::DownLeft => (-1, 1),
+            Direction::DownRight => (1, 1),
         }
     }
 
@@ -44,6 +52,10 @@ impl Direction {
             Direction::Down => Direction::Up,
             Direction::Left => Direction::Right,
             Direction::Right => Direction::Left,
+            Direction::UpLeft => Direction::DownRight,
+            Direction::UpRight => Direction::DownLeft,
+            Direction::DownLeft => Direction::UpRight,
+            Direction::DownRight => Direction::UpLeft,
         }
     }
 }
@@ -388,5 +400,37 @@ mod tests {
         assert!(game.tick_interval() < start);
         game.score = 100_000;
         assert_eq!(game.tick_interval(), Duration::from_millis(60));
+    }
+
+    #[test]
+    fn diagonal_movement() {
+        let mut game = Game::with_seed(20, 15, 42);
+        let before = head(&game);
+        game.queue_direction(Direction::DownRight);
+        game.tick();
+        assert_eq!(head(&game), Point::new(before.x + 1, before.y + 1));
+        assert_eq!(game.status(), Status::Running);
+    }
+
+    #[test]
+    fn diagonal_reversing_is_rejected() {
+        let mut game = Game::with_seed(20, 15, 42);
+        let before = head(&game);
+        game.direction = Direction::DownRight;
+        game.queue_direction(Direction::UpLeft); // opposite of DownRight
+        game.tick();
+        assert_eq!(head(&game), Point::new(before.x + 1, before.y + 1)); // continued DownRight
+    }
+
+    #[test]
+    fn diagonal_eating_food() {
+        let mut game = Game::with_seed(20, 15, 42);
+        let h = head(&game);
+        game.food = Point::new(h.x + 1, h.y + 1); // DownRight diagonally ahead
+        game.queue_direction(Direction::DownRight);
+        game.tick();
+        assert_eq!(game.snake().len(), 4);
+        assert_eq!(game.score(), 10);
+        assert_eq!(head(&game), Point::new(h.x + 1, h.y + 1));
     }
 }

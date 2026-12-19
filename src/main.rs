@@ -55,18 +55,30 @@ fn run(stdout: &mut impl Write) -> io::Result<()> {
                     return Ok(());
                 }
                 match key.code {
-                    KeyCode::Char('q') | KeyCode::Char('Q') | KeyCode::Esc => return Ok(()),
-                    KeyCode::Up | KeyCode::Char('w') | KeyCode::Char('W') => {
+                    KeyCode::Esc => return Ok(()),
+                    KeyCode::Up | KeyCode::Char('w') | KeyCode::Char('W') | KeyCode::Char('8') => {
                         game.queue_direction(Direction::Up)
                     }
-                    KeyCode::Down | KeyCode::Char('s') | KeyCode::Char('S') => {
+                    KeyCode::Down | KeyCode::Char('s') | KeyCode::Char('S') | KeyCode::Char('x') | KeyCode::Char('X') | KeyCode::Char('2') => {
                         game.queue_direction(Direction::Down)
                     }
-                    KeyCode::Left | KeyCode::Char('a') | KeyCode::Char('A') => {
+                    KeyCode::Left | KeyCode::Char('a') | KeyCode::Char('A') | KeyCode::Char('4') => {
                         game.queue_direction(Direction::Left)
                     }
-                    KeyCode::Right | KeyCode::Char('d') | KeyCode::Char('D') => {
+                    KeyCode::Right | KeyCode::Char('d') | KeyCode::Char('D') | KeyCode::Char('6') => {
                         game.queue_direction(Direction::Right)
+                    }
+                    KeyCode::Char('q') | KeyCode::Char('Q') | KeyCode::Char('7') => {
+                        game.queue_direction(Direction::UpLeft)
+                    }
+                    KeyCode::Char('e') | KeyCode::Char('E') | KeyCode::Char('9') => {
+                        game.queue_direction(Direction::UpRight)
+                    }
+                    KeyCode::Char('z') | KeyCode::Char('Z') | KeyCode::Char('1') => {
+                        game.queue_direction(Direction::DownLeft)
+                    }
+                    KeyCode::Char('c') | KeyCode::Char('C') | KeyCode::Char('3') => {
+                        game.queue_direction(Direction::DownRight)
                     }
                     KeyCode::Char(' ') | KeyCode::Char('p') | KeyCode::Char('P') => {
                         game.toggle_pause()
@@ -129,20 +141,20 @@ fn draw(stdout: &mut impl Write, game: &Game) -> io::Result<()> {
 
     match game.status() {
         Status::Running => {
-            frame.push_str("方向键 / WASD 移动 · 空格暂停 · Q 退出\r\n");
+            frame.push_str("八方向按键(QWE/ASD/ZXC/小键盘) · 空格暂停 · Esc 退出\r\n");
         }
         Status::Paused => {
-            frame.push_str("\x1b[1;33m⏸ 已暂停\x1b[0m · 空格继续 · Q 退出\r\n");
+            frame.push_str("\x1b[1;33m⏸ 已暂停\x1b[0m · 空格继续 · Esc 退出\r\n");
         }
         Status::GameOver => {
             frame.push_str(&format!(
-                "\x1b[1;31m💀 游戏结束!\x1b[0m 最终分数: {} · 按 R 重新开始 · Q 退出\r\n",
+                "\x1b[1;31m💀 游戏结束!\x1b[0m 最终分数: {} · 按 R 重新开始 · Esc 退出\r\n",
                 game.score()
             ));
         }
         Status::Won => {
             frame.push_str(&format!(
-                "\x1b[1;32m🏆 你把整个棋盘都吃满了!\x1b[0m 分数: {} · 按 R 重新开始 · Q 退出\r\n",
+                "\x1b[1;32m🏆 你把整个棋盘都吃满了!\x1b[0m 分数: {} · 按 R 重新开始 · Esc 退出\r\n",
                 game.score()
             ));
         }
