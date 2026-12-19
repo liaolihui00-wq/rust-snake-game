@@ -1,4 +1,4 @@
-name: Build Windows exe
+name: Build release binaries
 
 on:
   push:
@@ -10,29 +10,67 @@ permissions:
   contents: write
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: rust-snake-game-windows-x64.zip
+            binary: rust-snake-game.exe
+            native: true
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            asset: rust-snake-game-macos-arm64.tar.gz
+            binary: rust-snake-game
+            native: true
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            asset: rust-snake-game-macos-x64.tar.gz
+            binary: rust-snake-game
+            native: false
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - name: Run tests
-        run: cargo test
+        if: matrix.native
+        run: cargo test --target ${{ matrix.target }}
       - name: Build release
-        run: cargo build --release
-      - name: Upload exe as artifact
+        run: cargo build --release --target ${{ matrix.target }}
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path target/${{ matrix.target }}/release/${{ matrix.binary }} -DestinationPath ${{ matrix.asset }}
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: tar -czf ${{ matrix.asset }} -C target/${{ matrix.target }}/release ${{ matrix.binary }}
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rust-snake-game-windows
-          path: target/release/rust-snake-game.exe
-      - name: Publish exe to GitHub Release (tags only)
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release view $env:GITHUB_REF_NAME *> $null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create $env:GITHUB_REF_NAME target/release/rust-snake-game.exe --title $env:GITHUB_REF_NAME --notes "Windows 版贪吃蛇，下载 rust-snake-game.exe 双击或在终端运行即可，无需安装 Rust。" --verify-tag
-          } else {
-            gh release upload $env:GITHUB_REF_NAME target/release/rust-snake-game.exe --clobber
-          }
+          notes="终端贪吃蛇，下载对应系统的压缩包解压即可玩，无需安装 Rust。方向键/WASD 移动，两键组合斜走，空格暂停，Q 退出。Windows 选 windows-x64，Apple Silicon 的 Mac 选 macos-arm64，Intel 的 Mac 选 macos-x64。"
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" rust-snake-game-windows-x64.zip rust-snake-game-macos-arm64.tar.gz rust-snake-game-macos-x64.tar.gz --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" rust-snake-game-windows-x64.zip rust-snake-game-macos-arm64.tar.gz rust-snake-game-macos-x64.tar.gz --title "$GITHUB_REF_NAME" --notes "$notes" --verify-tag
+          fi
